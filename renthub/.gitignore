@@ -1,0 +1,16 @@
+# Go
+/backend/bin/
+*.test
+# Node / web
+node_modules/
+web/dist/
+# Mobile
+mobile/node_modules/
+mobile/.expo/
+# Local run artifacts
+.run/
+*.log
+.env
+
+# TS build info
+web/tsconfig.tsbuildinfo

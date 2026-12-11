@@ -1,0 +1,76 @@
+# Full RentHub stack: PostgreSQL (auth + bookings) and MongoDB (listings)
+# behind the four Go microservices and the gateway.
+#
+#   docker compose up --build
+#   open http://localhost:8080/healthz   (API gateway)
+#
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: renthub
+      POSTGRES_PASSWORD: renthub
+      POSTGRES_DB: renthub
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U renthub"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mongo:
+    image: mongo:7
+    ports: ["27017:27017"]
+    volumes: ["mongodata:/data/db"]
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.runCommand('ping')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  auth:
+    build: { context: ./backend, args: { SERVICE: auth } }
+    environment:
+      ADDR: ":8001"
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
+      DATABASE_URL: postgres://renthub:renthub@postgres:5432/renthub?sslmode=disable
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["8001:8001"]
+
+  listing:
+    build: { context: ./backend, args: { SERVICE: listing } }
+    environment:
+      ADDR: ":8002"
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
+      MONGO_URL: mongodb://mongo:27017
+    depends_on:
+      mongo: { condition: service_healthy }
+    ports: ["8002:8002"]
+
+  booking:
+    build: { context: ./backend, args: { SERVICE: booking } }
+    environment:
+      ADDR: ":8003"
+      JWT_SECRET: ${JWT_SECRET:-dev-insecure-secret-change-me}
+      DATABASE_URL: postgres://renthub:renthub@postgres:5432/renthub?sslmode=disable
+      LISTING_URL: http://listing:8002
+    depends_on:
+      postgres: { condition: service_healthy }
+      listing: { condition: service_started }
+    ports: ["8003:8003"]
+
+  gateway:
+    build: { context: ./backend, args: { SERVICE: gateway } }
+    environment:
+      ADDR: ":8080"
+      AUTH_URL: http://auth:8001
+      LISTING_URL: http://listing:8002
+      BOOKING_URL: http://booking:8003
+    depends_on: [auth, listing, booking]
+    ports: ["8080:8080"]
+
+volumes:
+  pgdata:
+  mongodata:
